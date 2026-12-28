@@ -110,7 +110,7 @@ For more advanced usage, please refer to the [documents](https://monchin.github.
 
 ## Requirements
 
-- Python >= 3.10
+- Python >= 3.11
 - Supported platforms: Windows (x64), Linux (x64, ARM64) with glibc >= 2.28, macOS (x64, ARM64) with macOS >= 12
 
 ## License

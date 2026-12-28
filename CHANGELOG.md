@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Drop support for Python 3.10. Python 3.11 is now the minimum supported version. Python 3.10 users can continue to install Tablers 0.9.0.
+
 ## [0.9.0] - 2026-10-06
 
 ### Added

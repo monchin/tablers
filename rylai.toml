@@ -20,11 +20,7 @@ content = '''
 file = "tablers.pyi"
 location = "after-import-typing"
 content = '''
-import sys
-if sys.version_info < (3, 11):
-    from typing_extensions import Unpack
-else:
-    from typing import Unpack
+from typing import Unpack
 from .typing import (
     BBox,
     Color,

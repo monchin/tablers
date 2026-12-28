@@ -1,11 +1,10 @@
 [project]
 name = "tablers"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 classifiers = [
     "Topic :: Utilities",
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -35,9 +34,6 @@ Changelog = "https://monchin.github.io/tablers/changelog/"
 debug = ["pillow>=12.1.0", "pypdfium2>=5.4.0"]
 
 [dependency-groups]
-stub = [
-    "typing-extensions>=4.15.0; python_version < \"3.11\"",
-]
 test = [
     "pytest>=9.0.2",
     "pytest-cov>=7.0.0",

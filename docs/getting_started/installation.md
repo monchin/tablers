@@ -4,11 +4,13 @@
 
 Before installing Tablers, ensure your system meets the following requirements:
 
-- **Python**: >= 3.10
+- **Python**: >= 3.11
 - **Operating System**:
     - Windows (x64)
     - Linux (x64 / ARM64), glibc >= 2.28 (manylinux_2_28)
     - macOS (x64 / ARM64), macOS >= 12 (Monterey)
+
+Tablers supports maintained CPython versions. Support for a Python release that has reached [end of life](https://devguide.python.org/versions/) may be dropped in a subsequent minor release. Python 3.10 users can continue to use Tablers 0.9.0.
 
 ## Install with pip
 

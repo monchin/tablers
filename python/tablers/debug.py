@@ -53,12 +53,7 @@ from .tablers import Table, TfSettings
 from .typing import BBox, Point, TfSettingItems
 
 if TYPE_CHECKING:
-    import sys
-
-    if sys.version_info >= (3, 11):
-        from types import Unpack
-    else:
-        from typing_extensions import Unpack
+    from typing import Unpack
 
     from .typing import Color
 
