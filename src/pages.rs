@@ -17,7 +17,11 @@ fn merge_two_bboxes(a: BboxKey, b: BboxKey) -> BboxKey {
 /// and access various objects like characters, lines, and rectangles.
 pub struct Page {
     /// The underlying Pdfium page object.
-    pub inner: PdfiumPage<'static>,
+    inner: PdfiumPage<'static>,
+    // Read-only page geometry. Avoid locking Pdfium for every glyph and path point.
+    width: f32,
+    height: f32,
+    rotation: PdfPageRenderRotation,
     /// The zero-based index of this page in the document.
     pub page_idx: usize,
     /// Cached extracted objects from the page.
@@ -37,6 +41,9 @@ impl Page {
     /// A new Page instance with extracted objects.
     pub fn new(inner: PdfiumPage<'static>, page_idx: usize) -> Self {
         let page = Self {
+            width: inner.width().value,
+            height: inner.height().value,
+            rotation: inner.rotation().unwrap(),
             inner,
             page_idx,
             objects: RefCell::new(None),
@@ -52,17 +59,17 @@ impl Page {
 
     /// Returns the width of the page in points.
     pub fn width(&self) -> f32 {
-        self.inner.width().value
+        self.width
     }
 
     /// Returns the height of the page in points.
     pub fn height(&self) -> f32 {
-        self.inner.height().value
+        self.height
     }
 
     /// Returns the rotation of the page.
     pub fn rotation_degrees(&self) -> PdfPageRenderRotation {
-        self.inner.rotation().unwrap()
+        self.rotation
     }
 
     /// Extracts objects from the page if not already cached.
@@ -111,13 +118,11 @@ impl Page {
     /// The converted y-coordinate in bottom-origin system.
     #[inline]
     fn get_v_coord_with_bottom_origin(&self, y: f32) -> OrderedFloat<f32> {
-        if self.rotation_degrees() == PdfPageRenderRotation::Degrees90
-            || self.rotation_degrees() == PdfPageRenderRotation::Degrees270
-        {
-            OrderedFloat::from(self.width() - y)
-        } else {
-            OrderedFloat::from(self.height() - y)
-        }
+        let extent = match self.rotation {
+            PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270 => self.width,
+            _ => self.height,
+        };
+        OrderedFloat(extent - y)
     }
 
     // fn count_chars_rotation(&self, chars: &[Char]) -> HashMap<u16, usize> {
