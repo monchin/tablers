@@ -215,9 +215,6 @@ class TestRuntimeIntegration:
                     assert page.height == 300
                     page.extract_objects()
                     assert find_tables(page) == []
-                    if iteration % 5 == 0:
-                        with Document(bytes=document.save_to_bytes()) as copy:
-                            assert next(copy.pages()).width == 200
                 assert not page.is_valid()
                 del page
                 completed += 1
@@ -264,27 +261,32 @@ class TestRuntimeIntegration:
         with ThreadPoolExecutor(max_workers=1) as executor:
             assert executor.submit(inspect_document).result(timeout=10) > 0
 
-    def test_concurrent_workers_extract_existing_table(self, edge_test_pdf_path: Path) -> None:
-        """Independent documents should retain table text when worker calls overlap."""
-        with Document(path=edge_test_pdf_path) as document:
-            expected = [
+    def test_concurrent_extraction_and_save(self, edge_test_pdf_path: Path) -> None:
+        """Saving pages while other threads extract text should preserve all table cells."""
+
+        def table_text(document: Document) -> list[list[list[str]]]:
+            """Collect cell text while the worker still owns the document."""
+            return [
                 [[cell.text for cell in row] for row in table.to_list()]
                 for table in find_tables(document.get_page(0))
             ]
+
+        with Document(path=edge_test_pdf_path) as document:
+            expected = table_text(document)
         assert expected
         ready = threading.Barrier(4)
 
-        def extract_table() -> list[list[list[str]]]:
-            """Return detached table values after closing a worker-owned document."""
-            ready.wait(timeout=10)
+        def extract_table(save_first: bool) -> list[list[list[str]]]:
+            """Start page imports and text extraction together on independent documents."""
             with Document(path=edge_test_pdf_path) as document:
-                return [
-                    [[cell.text for cell in row] for row in table.to_list()]
-                    for table in find_tables(document.get_page(0))
-                ]
+                ready.wait(timeout=10)
+                if save_first:
+                    with Document(bytes=document.save_to_bytes()) as copy:
+                        return table_text(copy)
+                return table_text(document)
 
         with ThreadPoolExecutor(max_workers=4) as executor:
-            futures = [executor.submit(extract_table) for _ in range(4)]
+            futures = [executor.submit(extract_table, save) for save in (False, True, False, True)]
             assert all(future.result(timeout=10) == expected for future in futures)
 
     def test_first_import_on_worker_thread_shuts_down_cleanly(self, tmp_path: Path) -> None:
@@ -344,7 +346,7 @@ class TestRuntimeIntegration:
 
             case = TestRuntimeIntegration()
             for _ in range(20):
-                case.test_concurrent_workers_extract_existing_table(Path(sys.argv[1]))
+                case.test_concurrent_extraction_and_save(Path(sys.argv[1]))
             assert not sys._is_gil_enabled()
             """
         )
