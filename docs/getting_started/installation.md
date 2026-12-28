@@ -4,7 +4,7 @@
 
 Before installing Tablers, ensure your system meets the following requirements:
 
-- **Python**: >= 3.11
+- **Python**: CPython 3.11+ with the GIL, or free-threaded CPython 3.14t and 3.15t
 - **Operating System**:
     - Windows (x64)
     - Linux (x64 / ARM64), glibc >= 2.28 (manylinux_2_28)
@@ -19,6 +19,18 @@ The recommended way to install Tablers is via pip:
 ```bash
 pip install tablers
 ```
+
+### Free-threaded Python
+
+Use the free-threaded interpreter with an up-to-date pip. The 3.14t wheel is version-specific (`cp314-cp314t`). The 3.15 wheel uses the stable `abi3t` ABI and works with both builds of CPython 3.15. The existing `cp311-abi3` wheel remains available for GIL-enabled Python.
+
+```bash
+python -m pip install --upgrade pip
+python -m pip install tablers
+python -c "import sys, tablers; print(sys._is_gil_enabled())"
+```
+
+On a free-threaded interpreter with default settings, the last command prints `False`. See [Thread Safety](../usage/advanced.md#thread-safety) for the document ownership rules.
 
 ## Optional Dependencies
 

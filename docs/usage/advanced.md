@@ -418,7 +418,9 @@ Separate threads may safely create and use their own `Document` instances. A doc
 
 tablers is built on [pdfium-render](https://github.com/ajrcarey/pdfium-render), which in turn wraps Pdfium. Pdfium itself makes no thread-safety guarantee. tablers therefore explicitly enables pdfium-render's `thread_safe` feature, which protects the process-global Pdfium bindings with a mutex. Each `Document` creates a cheap PyO3 `PdfiumRuntime` handle on its calling thread while reusing the process-global native Pdfium instance. This avoids moving PyO3 objects marked `unsendable` between threads.
 
-The mutex makes multi-threaded access safe, not parallel: only one thread executes a Pdfium call at a time. Table detection work outside Pdfium may still run normally, but workloads seeking parallel PDF processing should use separate processes.
+On free-threaded CPython 3.14t and 3.15t, importing Tablers leaves the GIL disabled by default. Workers can run Rust edge detection, cell identification, and table construction in parallel on extracted objects. Native Pdfium calls are serialized, including loading and closing pages. The benefit depends on how much time your workload spends outside Pdfium.
+
+Closing a document immediately invalidates its pages. If a page is still referenced, its native document stays alive until the last page is released. Keep page references local to each worker and return extracted data.
 
 Low-level callers should use `get_runtime()` on the thread that needs the handle. The previous module-level `PDFIUM_RT` attribute has been removed; replace direct imports of it with `get_runtime()`. Runtime handles, like documents and pages, must not be passed between threads.
 
@@ -458,7 +460,7 @@ threading.Thread(target=wrong_worker).start()
 
 ### Multiprocessing
 
-For parallel processing, use `multiprocessing` instead of `threading`. Each process gets its own Python interpreter and global runtime, so `tablers` works correctly in each child process:
+For parallel Pdfium execution, use `multiprocessing`. Each process gets its own Python interpreter and global runtime, so `tablers` works correctly in each child process:
 
 All pure-data objects (`Table`, `TableCell`, `Edge`, `TfSettings`, etc.) support the Python pickle protocol and can be returned directly from worker processes:
 

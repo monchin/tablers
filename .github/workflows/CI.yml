@@ -4,9 +4,8 @@ on:
   push:
     branches:
       - master
+  # Also test stacked PRs before their base branch reaches master.
   pull_request:
-    branches:
-      - master
 
 permissions:
   contents: read
@@ -55,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.14t", "3.15", "3.15t"]
     steps:
       - uses: actions/checkout@v7
 
@@ -63,34 +62,39 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Setup Python
+        id: python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v7
-
-      - name: Install tools
-        run: |
-          uv tool install pdm
-          uv tool install maturin
-
-      - name: Install dependencies
-        run: pdm sync
+      - name: Install test and build tools
+        run: python -m pip install "maturin>=1.14,<2" "pytest>=9.0.2"
 
       - name: Run pre-build hook
-        run: pdm run python scripts/pre-build.py
-
-      - name: Build with maturin
-        run: maturin develop --uv
+        run: python scripts/pre-build.py
 
       - name: Run Rust tests
-        run: cargo test
+        env:
+          PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: cargo test --locked
+
+      - name: Build and install wheel for the selected interpreter
+        shell: bash
+        run: |
+          # CI tests the local wheel. Release builds enforce manylinux in Docker.
+          args=()
+          if [[ "$RUNNER_OS" == Linux ]]; then args+=(--compatibility linux); fi
+          maturin build --locked --release "${args[@]}" -i "${{ steps.python.outputs.python-path }}" --out dist
+          python -m pip install dist/*.whl
+
+      - name: Verify free-threaded interpreter and import
+        if: endsWith(matrix.python-version, 't')
+        run: python -c "import sys, tablers; assert not sys._is_gil_enabled()"
 
       - name: Run Python tests
-        run: pdm run pytest tests/python
+        run: python -m pytest tests/python
 
       - name: Run post-build hook
         if: always()
-        run: pdm run python scripts/post-build.py
+        run: python scripts/post-build.py

@@ -3,6 +3,7 @@ use crate::objects::*;
 use crate::pages::Page;
 use crate::settings::*;
 use crate::tables::*;
+use once_cell::sync::OnceCell;
 use ordered_float::OrderedFloat;
 use pdfium_render::prelude::{PdfDocument, PdfPageIndex, Pdfium, PdfiumError};
 use pyo3::prelude::*;
@@ -10,11 +11,10 @@ use pyo3::types::{PyDict, PyList};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::OnceLock;
 
 /// Global storage for the Pdfium instance.
 /// This ensures that `bind_to_library` is only called once per process.
-static PDFIUM: OnceLock<Pdfium> = OnceLock::new();
+static PDFIUM: OnceCell<Pdfium> = OnceCell::new();
 
 /// Gets a reference to the global Pdfium instance, initializing it if necessary.
 /// This is used internally by test_utils to share the same Pdfium instance.
@@ -51,7 +51,7 @@ mod words;
 /// It is unsendable because the underlying Pdfium library is not thread-safe.
 #[pyclass(module = "tablers.tablers", unsendable)]
 pub struct PdfiumRuntime {
-    inner: Rc<Pdfium>,
+    inner: &'static Pdfium,
 }
 #[pymethods]
 impl PdfiumRuntime {
@@ -69,28 +69,8 @@ impl PdfiumRuntime {
     /// A new `PdfiumRuntime` instance or a Python error if the library fails to load.
     #[new]
     fn py_new(path: String) -> PyResult<Self> {
-        // If already initialized, reuse the existing instance
-        if let Some(pdfium) = PDFIUM.get() {
-            return Ok(Self {
-                inner: Rc::new(pdfium.clone()),
-            });
-        }
-
-        // First initialization
-        let bindings = Pdfium::bind_to_library(&path).map_err(|e| {
-            PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
-                "Failed to bind Pdfium: {:?}",
-                e
-            ))
-        })?;
-        let pdfium = Pdfium::new(bindings);
-
-        // Try to set the global instance (may fail if another thread set it first)
-        let _ = PDFIUM.set(pdfium);
-
-        // Return the global instance (either ours or the one set by another thread)
-        Ok(Self {
-            inner: Rc::new(PDFIUM.get().unwrap().clone()),
+        Self::new(path).map_err(|e| {
+            pyo3::exceptions::PyRuntimeError::new_err(format!("Failed to bind Pdfium: {e:?}"))
         })
     }
 
@@ -122,24 +102,9 @@ impl PdfiumRuntime {
     /// let runtime = PdfiumRuntime::new("path/to/pdfium.dll")?;
     /// ```
     pub fn new(path: impl AsRef<Path>) -> Result<Self, PdfiumError> {
-        // If already initialized, reuse the existing instance
-        if let Some(pdfium) = PDFIUM.get() {
-            return Ok(Self {
-                inner: Rc::new(pdfium.clone()),
-            });
-        }
-
-        // First initialization
-        let bindings = Pdfium::bind_to_library(path.as_ref())?;
-        let pdfium = Pdfium::new(bindings);
-
-        // Try to set the global instance (may fail if another thread set it first)
-        let _ = PDFIUM.set(pdfium);
-
-        // Return the global instance (either ours or the one set by another thread)
-        Ok(Self {
-            inner: Rc::new(PDFIUM.get().unwrap().clone()),
-        })
+        let inner =
+            PDFIUM.get_or_try_init(|| Pdfium::bind_to_library(path.as_ref()).map(Pdfium::new))?;
+        Ok(Self { inner })
     }
 
     /// Gets an existing PdfiumRuntime if the library has already been initialized.
@@ -158,9 +123,7 @@ impl PdfiumRuntime {
     /// }
     /// ```
     pub fn get() -> Option<Self> {
-        PDFIUM.get().map(|pdfium| Self {
-            inner: Rc::new(pdfium.clone()),
-        })
+        PDFIUM.get().map(|inner| Self { inner })
     }
 
     /// Returns whether the Pdfium library has been initialized.
@@ -186,11 +149,11 @@ impl PdfiumRuntime {
     /// # Returns
     ///
     /// A `PdfDocument` instance or a `PdfiumError` if the file cannot be opened.
-    fn open_doc_from_path<'a>(
-        &'a self,
+    fn open_doc_from_path(
+        &self,
         path: &impl AsRef<Path>,
-        password: Option<&'a str>,
-    ) -> Result<PdfDocument<'a>, PdfiumError> {
+        password: Option<&str>,
+    ) -> Result<PdfDocument<'static>, PdfiumError> {
         self.inner.load_pdf_from_file(path, password)
     }
 
@@ -204,25 +167,17 @@ impl PdfiumRuntime {
     /// # Returns
     ///
     /// A `PdfDocument` instance or a `PdfiumError` if the bytes cannot be parsed.
-    fn open_doc_from_bytes<'a>(
-        &'a self,
-        bytes: &'a [u8],
-        password: Option<&'a str>,
-    ) -> Result<PdfDocument<'a>, PdfiumError> {
+    fn open_doc_from_bytes(
+        &self,
+        bytes: &[u8],
+        password: Option<&str>,
+    ) -> Result<PdfDocument<'static>, PdfiumError> {
         self.inner.load_pdf_from_byte_vec(bytes.to_vec(), password)
     }
 
-    /// Returns a reference-counted pointer to the inner Pdfium instance.
-    fn get_inner(&self) -> Rc<Pdfium> {
-        Rc::clone(&self.inner)
-    }
-
-    /// Creates a new PdfiumRuntime from an existing Pdfium instance (for testing).
     #[cfg(test)]
-    fn from_pdfium(pdfium: &Pdfium) -> Self {
-        Self {
-            inner: Rc::new(pdfium.clone()),
-        }
+    fn from_pdfium(inner: &'static Pdfium) -> Self {
+        Self { inner }
     }
 }
 
@@ -255,8 +210,8 @@ fn save_doc_without_security(
 /// Contains the Pdfium reference and the actual PDF document.
 /// The document is wrapped in an Option to support closing.
 struct DocumentInner {
-    _pdfium: Rc<Pdfium>,
-    doc: Option<PdfDocument<'static>>, // None means closed
+    pdfium: &'static Pdfium,
+    doc: Option<Rc<PdfDocument<'static>>>, // None means closed
 }
 
 /// Represents an opened PDF document.
@@ -294,8 +249,6 @@ impl Pyo3Doc {
         bytes: Option<&[u8]>,
         password: Option<String>,
     ) -> PyResult<Self> {
-        let pdfium = runtime.get_inner();
-
         let doc = if let Some(path) = path {
             runtime
                 .open_doc_from_path(&path, password.as_deref())
@@ -320,12 +273,10 @@ impl Pyo3Doc {
             ));
         };
 
-        let doc_static: PdfDocument<'static> = unsafe { std::mem::transmute(doc) };
-
         Ok(Self {
             inner: Rc::new(RefCell::new(DocumentInner {
-                _pdfium: pdfium,
-                doc: Some(doc_static),
+                pdfium: runtime.inner,
+                doc: Some(Rc::new(doc)),
             })),
         })
     }
@@ -376,8 +327,7 @@ impl Pyo3Doc {
         let doc = inner.doc.as_ref().ok_or_else(|| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>("Document is closed")
         })?;
-        let pdfium: &Pdfium = &inner._pdfium;
-        save_doc_without_security(pdfium, doc).map_err(|e| {
+        save_doc_without_security(inner.pdfium, doc).map_err(|e| {
             PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
                 "Failed to serialize PDF without security: {:?}",
                 e
@@ -431,10 +381,7 @@ impl Pyo3Doc {
                 page_idx, page_count
             )));
         }
-        Ok(Pyo3Page {
-            doc_inner: Rc::clone(&self.inner),
-            inner: Page::new(doc.pages().get(page_idx as PdfPageIndex).unwrap(), page_idx),
-        })
+        Pyo3Page::load(&self.inner, doc, page_idx)
     }
 
     /// Returns an iterator over pages (memory efficient for large PDFs)
@@ -532,10 +479,7 @@ impl PyPageIterator {
         let page_idx = self.current_idx;
         self.current_idx += 1;
 
-        Ok(Pyo3Page {
-            doc_inner: Rc::clone(&self.doc_inner),
-            inner: Page::new(doc.pages().get(page_idx as PdfPageIndex).unwrap(), page_idx),
-        })
+        Pyo3Page::load(&self.doc_inner, doc, page_idx)
     }
 }
 
@@ -547,9 +491,27 @@ impl PyPageIterator {
 pub struct Pyo3Page {
     doc_inner: Rc<RefCell<DocumentInner>>,
     inner: Page,
+    // Fields drop in declaration order. Keep the native document alive
+    // until the page is released, even if close() already invalidated it.
+    _document: Rc<PdfDocument<'static>>,
 }
 
 impl Pyo3Page {
+    fn load(
+        owner: &Rc<RefCell<DocumentInner>>,
+        doc: &Rc<PdfDocument<'static>>,
+        page_idx: usize,
+    ) -> PyResult<Self> {
+        let page = doc.pages().get(page_idx as PdfPageIndex).map_err(|err| {
+            pyo3::exceptions::PyRuntimeError::new_err(format!("Failed to load page: {err:?}"))
+        })?;
+        Ok(Self {
+            doc_inner: Rc::clone(owner),
+            inner: Page::new(page, page_idx),
+            _document: Rc::clone(doc),
+        })
+    }
+
     /// Checks if the parent document is still valid (not closed).
     ///
     /// # Returns
@@ -977,6 +939,24 @@ fn tablers(_py: Python<'_>, m: &Bound<PyModule>) -> PyResult<()> {
 mod tests {
     use super::*;
     use crate::test_utils::load_pdfium;
+
+    #[test]
+    fn closing_invalidates_pages_but_keeps_native_document_until_last_page_drops() {
+        let runtime = PdfiumRuntime::from_pdfium(load_pdfium());
+        let path = format!("{}/tests/data/edge-test.pdf", env!("CARGO_MANIFEST_DIR"));
+        let doc = Pyo3Doc::py_new(&runtime, Some(path), None, None).unwrap();
+        let native = Rc::downgrade(doc.inner.borrow().doc.as_ref().unwrap());
+        let first = doc.get_page(0).unwrap();
+        let second = doc.pages().unwrap().__next__().unwrap();
+
+        doc.close().unwrap();
+        assert!(!first.is_valid());
+        assert!(!second.is_valid());
+        drop(first);
+        assert!(native.upgrade().is_some());
+        drop(second);
+        assert!(native.upgrade().is_none());
+    }
 
     #[test]
     fn test_open_encrypted_pdf_from_path_with_password() {

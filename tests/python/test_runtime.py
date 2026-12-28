@@ -6,10 +6,12 @@ import os
 import platform
 import subprocess
 import sys
+import sysconfig
 import textwrap
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import skipUnless
 
 from tablers import (
     Document,
@@ -213,7 +215,12 @@ class TestRuntimeIntegration:
                     assert page.height == 300
                     page.extract_objects()
                     assert find_tables(page) == []
-                    completed += 1
+                    if iteration % 5 == 0:
+                        with Document(bytes=document.save_to_bytes()) as copy:
+                            assert next(copy.pages()).width == 200
+                assert not page.is_valid()
+                del page
+                completed += 1
             return threading.get_ident(), completed
 
         with ThreadPoolExecutor(max_workers=worker_count) as executor:
@@ -320,5 +327,37 @@ class TestRuntimeIntegration:
             timeout=20,
         )
 
+        assert completed.returncode == 0, completed.stderr
+        assert "unsendable" not in completed.stderr
+
+    @skipUnless(sysconfig.get_config_var("Py_GIL_DISABLED"), "requires free-threaded CPython")
+    def test_free_threaded_extraction_in_subprocess(self, edge_test_pdf_path: Path) -> None:
+        """Repeat #67 in isolation so a native crash or deadlock fails this test."""
+        script = textwrap.dedent(
+            """
+            import sys
+            from pathlib import Path
+
+            assert not sys._is_gil_enabled()
+            from test_runtime import TestRuntimeIntegration
+            assert not sys._is_gil_enabled()
+
+            case = TestRuntimeIntegration()
+            for _ in range(20):
+                case.test_concurrent_workers_extract_existing_table(Path(sys.argv[1]))
+            assert not sys._is_gil_enabled()
+            """
+        )
+        env = os.environ.copy()
+        env.pop("PYTHON_GIL", None)
+        package_root = Path(sys.modules["tablers"].__file__).resolve().parent.parent
+        env["PYTHONPATH"] = os.pathsep.join([str(package_root), str(Path(__file__).parent)])
+        completed = subprocess.run(
+            [sys.executable, "-X", "faulthandler", "-c", script, str(edge_test_pdf_path)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
         assert completed.returncode == 0, completed.stderr
         assert "unsendable" not in completed.stderr

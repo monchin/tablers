@@ -64,7 +64,7 @@ For more details, please refer to the [tablers-benchmark](https://github.com/mon
 ## Note
 
 - This solution is primarily designed for text-based PDFs and does not support scanned PDFs.
-- **Thread Safety**: Separate `Document` instances can be created and used concurrently on different threads. A document and its pages must remain on their creating thread. Pdfium calls are mutex-serialized, so use `multiprocessing` when true parallel extraction is required. See [Thread Safety](docs/usage/advanced.md#thread-safety) for details.
+- **Thread Safety**: Separate `Document` instances can be created and used concurrently on different threads. A document and its pages must remain on their creating thread. Free-threaded CPython 3.14t and 3.15t can run Rust table detection in parallel. Pdfium calls are serialized within each process. See [Thread Safety](docs/usage/advanced.md#thread-safety) for details.
 
 ## Installation
 

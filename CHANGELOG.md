@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support free-threaded CPython 3.14t and 3.15t with one document per worker. Rust table detection can run in parallel on extracted objects. (#67)
+
+### Fixed
+
+- Serialize native Pdfium calls with updated bindings and release pages before their native document. This prevents crashes during concurrent extraction with the GIL disabled. (#67)
+
 ### Removed
 
 - Drop support for Python 3.10. Python 3.11 is now the minimum supported version. Python 3.10 users can continue to install Tablers 0.9.0.
@@ -22,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - macOS wheels now declare a `macosx_12_0` platform tag, matching the minimum deployment target (macOS 12) of the bundled PDFium binaries. Previously the tag claimed `macosx_11_0` compatibility, which could let the wheel install on systems where PDFium fails to load. (#70)
-- Allow separate threads to create and use their own `Document` instances by creating each PyO3 runtime handle on the calling thread and explicitly enabling pdfium-render's mutex-backed `thread_safe` feature. Process-global Pdfium initializes without retaining a thread-bound handle. Documents and pages remain bound to their creating thread; Pdfium calls are serialized within a process. (#62)
+- Allow separate threads to create and use their own `Document` instances on GIL-enabled Python by creating each PyO3 runtime handle on the calling thread. The pinned bindings in this release relied on the GIL to serialize Pdfium calls. (#62)
 
 ### Removed
 

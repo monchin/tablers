@@ -1006,7 +1006,7 @@ mod tests {
         let pdf_path = format!("{}/tests/data/edge-test.pdf", project_root);
         let doc = pdfium.load_pdf_from_file(&pdf_path, None).unwrap();
         let page = doc.pages().get(0).unwrap();
-        let pdf_page = crate::pages::Page::new(unsafe { std::mem::transmute(page) }, 0);
+        let pdf_page = crate::pages::Page::new(page, 0);
 
         let edges_by_orientation = make_edges(
             &pdf_page.objects.borrow().as_ref().unwrap(),
