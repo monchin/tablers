@@ -16,8 +16,8 @@
   <a href="https://pypi.org/project/tablers/">
     <img src="https://img.shields.io/pypi/v/tablers.svg" alt="PyPI version">
   </a>
-  <a href="https://pypi.org/project/tablers/">
-    <img src="https://img.shields.io/pypi/pyversions/tablers.svg" alt="Python versions">
+  <a href="#requirements">
+    <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue.svg" alt="Python 3.11–3.15">
   </a>
   <a href="https://monchin.github.io/tablers/usage/advanced/#thread-safety">
     <img src="https://img.shields.io/badge/free--threading-3.14t%20%7C%203.15t-0E8A82.svg" alt="Free-threading: 3.14t | 3.15t">
