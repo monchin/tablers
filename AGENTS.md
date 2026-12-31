@@ -237,7 +237,7 @@ Both are exposed to Python via PyO3 `#[pyclass]` with `#[pyo3(signature=...)]` f
 
 ### Rust Crates
 
-- `pyo3`: Python bindings (with abi3-py310 for stable ABI)
+- `pyo3`: Python bindings (with abi3-py311 for stable ABI)
 - `pdfium-render`: PDF rendering and parsing
 - `itertools`: Iterator utilities
 - `ordered-float`: Float comparison for bounding boxes
