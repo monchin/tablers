@@ -55,7 +55,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.14t", "3.15", "3.15t"]
     steps:
       - uses: actions/checkout@v7
 
@@ -63,6 +63,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Setup Python
+        id: python
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
@@ -74,23 +75,41 @@ jobs:
       - name: Install tools
         run: |
           uv tool install pdm
-          uv tool install maturin
+          uv tool install "maturin>=1.14,<2"
 
       - name: Install dependencies
-        run: pdm sync
+        run: |
+          pdm use -f "${{ steps.python.outputs.python-path }}"
+          pdm sync --no-self -G test -G debug
 
       - name: Run pre-build hook
-        run: pdm run python scripts/pre-build.py
+        run: pdm run pre_build
 
       - name: Build with maturin
-        run: maturin develop --uv
+        run: maturin develop --uv --locked
+
+      - name: Locate python3t.dll for Windows Rust tests
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Standard CPython 3.15 installs the abi3t shim outside the interpreter directory.
+          $compat = Join-Path $env:pythonLocation 'abi3t-compat'
+          if (Test-Path (Join-Path $compat 'python3t.dll')) {
+            Add-Content -Path $env:GITHUB_PATH -Value $compat
+          }
 
       - name: Run Rust tests
-        run: cargo test
+        env:
+          PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: cargo test --locked
+
+      - name: Verify free-threaded interpreter and import
+        if: endsWith(matrix.python-version, 't')
+        run: pdm run python -c "import sys, tablers; assert not sys._is_gil_enabled()"
 
       - name: Run Python tests
         run: pdm run pytest tests/python
 
       - name: Run post-build hook
         if: always()
-        run: pdm run python scripts/post-build.py
+        run: pdm run post_build

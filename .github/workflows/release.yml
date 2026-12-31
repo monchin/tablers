@@ -6,126 +6,106 @@ on:
       - "v*"
 
 jobs:
-  # --------------------------------------------------
-  # Windows / macOS
-  # - PDM + hook
-  # - wheel only (no sdist)
-  # - macOS: arm64 (macos-latest) + x86_64 (macos-15-intel)
-  # --------------------------------------------------
   build-windows-macos:
+    name: Build (${{ matrix.os }} / Python ${{ matrix.python.version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [windows-latest, macos-latest, macos-15-intel]
+        python: &python-builds
+          - {version: "3.11", manylinux: cp311-cp311, tag: cp311-abi3}
+          - {version: "3.14t", manylinux: cp314-cp314t, tag: cp314-cp314t}
+          - {version: "3.15t", manylinux: cp315-cp315t, tag: cp315-abi3.abi3t}
 
     # 12.0 is the minimum deployment target of the bundled PDFium binaries;
     # keep the wheel platform tags consistent with it. Ignored on Windows.
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
 
-    runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@v7
-
-      # uv
       - uses: astral-sh/setup-uv@v7
-
-      # Python (abi3 baseline)
-      - name: Install Python via uv
-        shell: bash
-        run: |
-          uv python install 3.11
-          PY=$(uv python find 3.11)
-          echo "PY=$PY" >> $GITHUB_ENV
-
-      # Rust
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: ${{ matrix.python.version }}
       - uses: dtolnay/rust-toolchain@stable
 
-      # pdm
-      - name: Install pdm
+      - name: Set up PDM
         run: |
           uv tool install pdm
+          pdm use -f "${{ steps.python.outputs.python-path }}"
 
-      # Bind Python to PDM
-      - name: Configure PDM interpreter
-        run: |
-          pdm use "$PY" --global
-
-      # Generate .pyi stub files
       - name: Generate .pyi stub files
-        run: uvx rylai -o python/tablers
+        run: pdm run stub
 
-      # Build wheel only
       - name: Build wheel with PDM
+        env:
+          MATURIN_PEP517_ARGS: --locked
+        run: pdm build --no-sdist -v
+
+      - &verify-wheel
+        name: Verify wheel in an isolated environment
+        shell: bash
         run: |
-          pdm build --no-sdist -v
+          shopt -s failglob
+          check_wheel() {
+            uv run --isolated --no-project --python "$1" \
+              --with ./dist/*-${{ matrix.python.tag }}-*.whl \
+              python -I scripts/check-wheel.py "$2"
+          }
 
-      # Upload artifacts
-      - uses: actions/upload-artifact@v7
+          check_wheel "${{ steps.python.outputs.python-path }}" "${{ matrix.python.version }}"
+          if [[ "${{ matrix.python.version }}" == 3.15t ]]; then
+            # Test the same wheel with the GIL enabled, outside PDM's 3.15t environment.
+            uv python install --no-bin 3.15
+            check_wheel "$(uv python find --system --managed-python 3.15)" 3.15
+          fi
+
+      - &upload-wheel
+        uses: actions/upload-artifact@v7
         with:
-          name: wheels-${{ matrix.os }}
-          path: dist/*.whl
+          name: wheels-${{ runner.os }}-${{ runner.arch }}-${{ matrix.python.version }}
+          path: dist/*-${{ matrix.python.tag }}-*.whl
+          if-no-files-found: error
 
-  # --------------------------------------------------
-  # Linux (manylinux)
-  # - Build in Docker container to ensure glibc 2.28 compatibility
-  # - Matrix: x86_64 and aarch64
-  # --------------------------------------------------
   build-linux:
+    name: Build (Linux ${{ matrix.target }} / Python ${{ matrix.python.version }})
+    runs-on: ${{ matrix.target == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       matrix:
         target: [x86_64, aarch64]
-
-    runs-on: ubuntu-latest
+        python: *python-builds
 
     steps:
       - uses: actions/checkout@v7
-
-      # Setup Python for hooks
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-
-      # Install uv for stub generation
       - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: ${{ matrix.python.version }}
 
-      # Generate .pyi stub files
       - name: Generate .pyi stub files
         run: uvx rylai -o python/tablers
 
-      # Set build target env vars for pre-build hook
-      - name: Set build target
-        run: |
-          echo "BUILD_TARGET=Linux" >> $GITHUB_ENV
-          echo "BUILD_ARCH=${{ matrix.target }}" >> $GITHUB_ENV
-
-      # Run pre-build hook
       - name: Run pre-build hook
         run: python scripts/pre-build.py
 
-      # Build in manylinux_2_28 container using maturin-action
-      # This ensures compatibility with modern Linux distributions (glibc 2.28)
       - name: Build manylinux_2_28 wheel
         uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
           manylinux: 2_28
-          args: --release --out dist
+          args: --release --locked --out dist -i /opt/python/${{ matrix.python.manylinux }}/bin/python
           rust-toolchain: stable
 
-      # Run post-build hook
       - name: Run post-build hook
+        if: always()
         run: python scripts/post-build.py
 
-      # Upload artifacts
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wheels-linux-${{ matrix.target }}
-          path: dist/*.whl
+      - *verify-wheel
+      - *upload-wheel
 
-  # --------------------------------------------------
-  # Publish (once)
-  # --------------------------------------------------
   publish:
     needs: [build-windows-macos, build-linux]
     runs-on: ubuntu-latest
@@ -139,13 +119,14 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: wheels-*
           path: dist
+          merge-multiple: true
 
-      # flatten dist directory
-      - name: Flatten dist
+      - name: Check wheel count (5 platforms × 3 ABIs)
         run: |
-          mkdir final_dist
-          find dist -type f -name "*.whl" -exec cp {} final_dist/ \;
+          wheels=(dist/*.whl)
+          test "${#wheels[@]}" -eq 15
 
       - name: Extract changelog for tag
         run: |
@@ -171,15 +152,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
 
       - name: Install PDM
-        run: |
-          uv tool install pdm
+        run: uv tool install pdm
 
       - name: Publish to PyPI
-        run: |
-          pdm publish \
-            --no-build \
-            --repository pypi \
-            --dest final_dist
+        run: pdm publish --no-build --repository pypi --dest dist
 
       # Append only the "New Contributors" section from GitHub's
       # auto-generated notes (avatars + first-contribution PRs).

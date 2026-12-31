@@ -17,7 +17,7 @@ fn parse_fill_mode(name: &str) -> PyResult<PdfPathFillMode> {
 }
 
 /// PDF path fill rule: mirrors pdfium-render's PdfPathFillMode for Python exposure.
-#[pyclass(module = "tablers.tablers", skip_from_py_object)]
+#[pyclass(module = "tablers.tablers")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
 #[allow(clippy::upper_case_acronyms)]
@@ -30,7 +30,7 @@ pub enum FillMode {
     EVEN_ODD,
 }
 
-// PyO3 0.28's from_py_object generates Clone::clone even for Copy types.
+// PyO3's from_py_object generates Clone::clone even for Copy types.
 impl<'a, 'py> FromPyObject<'a, 'py> for FillMode {
     type Error = pyo3::pyclass::PyClassGuardError<'a, 'py>;
 

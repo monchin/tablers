@@ -478,7 +478,7 @@ mod tests {
         let pdf_path = format!("{}/tests/data/words-extract.pdf", project_root);
         let doc = pdfium.load_pdf_from_file(&pdf_path, None).unwrap();
         let page = doc.pages().get(0).unwrap();
-        let pdf_page = Page::new(unsafe { std::mem::transmute(page) }, 0);
+        let pdf_page = Page::new(page, 0);
 
         let objects = pdf_page.objects.borrow();
         let chars = &objects.as_ref().unwrap().chars;
@@ -549,7 +549,7 @@ mod tests {
         );
         let doc = pdfium.load_pdf_from_file(&pdf_path, None).unwrap();
         let page = doc.pages().get(0).unwrap();
-        let pdf_page = Page::new(unsafe { std::mem::transmute(page) }, 0);
+        let pdf_page = Page::new(page, 0);
 
         let objects = pdf_page.objects.borrow();
         let chars = &objects.as_ref().unwrap().chars;

@@ -26,9 +26,10 @@ based on the operating system (Windows, Linux, or macOS).
 
 **Thread Safety**: Separate ``Document`` instances may be created and
 used concurrently on different threads. Each document and its pages
-must remain on the thread that created them. Pdfium access is protected
-by pdfium-render's process-wide mutex, so threads are safe but do not
-provide parallel Pdfium execution; use ``multiprocessing`` for that.
+must remain on the thread that created them. Free-threaded CPython
+3.14t and 3.15t can run Rust table detection in parallel. Pdfium calls
+are serialized within a process. Use ``multiprocessing`` for parallel
+Pdfium execution.
 
 **Pickle Support**: All pure-data objects (``Table``, ``TableCell``,
 ``Edge``, ``TfSettings``, ``WordsExtractSettings``, ``Objects``,
@@ -504,7 +505,8 @@ class Document:
         Close the document and release resources.
 
         After calling this method, all Page objects from this document
-        become invalid and should not be used.
+        become invalid. Release any remaining page references to free
+        the underlying native document.
 
         Examples
         --------
