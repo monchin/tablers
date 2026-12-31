@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/monchin/tablers/blob/main/LICENSE">
+  <a href="https://github.com/monchin/tablers/blob/master/LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT">
   </a>
   <a href="https://pypi.org/project/tablers/">
@@ -18,6 +18,9 @@
   </a>
   <a href="https://pypi.org/project/tablers/">
     <img src="https://img.shields.io/pypi/pyversions/tablers.svg" alt="Python versions">
+  </a>
+  <a href="https://monchin.github.io/tablers/usage/advanced/#thread-safety">
+    <img src="https://img.shields.io/badge/free--threading-3.14t%20%7C%203.15t-0E8A82.svg" alt="Free-threading: 3.14t | 3.15t">
   </a>
   <a href="https://pdm-project.org">
     <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcdn.jsdelivr.net%2Fgh%2Fpdm-project%2F.github%2Fbadge.json" alt="pdm-managed">
