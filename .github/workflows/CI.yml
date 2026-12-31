@@ -4,8 +4,9 @@ on:
   push:
     branches:
       - master
-  # Also test stacked PRs before their base branch reaches master.
   pull_request:
+    branches:
+      - master
 
 permissions:
   contents: read
@@ -68,11 +69,22 @@ jobs:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: true
 
-      - name: Install test and build tools
-        run: python -m pip install "maturin>=1.14,<2" "pytest>=9.0.2"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Install tools
+        run: |
+          uv tool install pdm
+          uv tool install "maturin>=1.14,<2"
+
+      - name: Install dependencies
+        run: |
+          pdm use -f "${{ steps.python.outputs.python-path }}"
+          # Install Tablers from the wheel below instead of an editable build.
+          pdm sync --no-self -G test -G debug
 
       - name: Run pre-build hook
-        run: python scripts/pre-build.py
+        run: pdm run python scripts/pre-build.py
 
       - name: Locate python3t.dll for Windows Rust tests
         if: runner.os == 'Windows'
@@ -96,15 +108,15 @@ jobs:
           args=()
           if [[ "$RUNNER_OS" == Linux ]]; then args+=(--compatibility linux); fi
           maturin build --locked --release "${args[@]}" -i "${{ steps.python.outputs.python-path }}" --out dist
-          python -m pip install dist/*.whl
+          pdm run uv pip install --no-deps dist/*.whl
 
       - name: Verify free-threaded interpreter and import
         if: endsWith(matrix.python-version, 't')
-        run: python -c "import sys, tablers; assert not sys._is_gil_enabled()"
+        run: pdm run python -c "import sys, tablers; assert not sys._is_gil_enabled()"
 
       - name: Run Python tests
-        run: python -m pytest tests/python
+        run: pdm run pytest tests/python
 
       - name: Run post-build hook
         if: always()
-        run: python scripts/post-build.py
+        run: pdm run python scripts/post-build.py
