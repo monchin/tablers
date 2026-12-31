@@ -80,11 +80,13 @@ jobs:
       - name: Install dependencies
         run: |
           pdm use -f "${{ steps.python.outputs.python-path }}"
-          # Install Tablers from the wheel below instead of an editable build.
           pdm sync --no-self -G test -G debug
 
       - name: Run pre-build hook
-        run: pdm run python scripts/pre-build.py
+        run: pdm run pre_build
+
+      - name: Build with maturin
+        run: maturin develop --uv --locked
 
       - name: Locate python3t.dll for Windows Rust tests
         if: runner.os == 'Windows'
@@ -101,15 +103,6 @@ jobs:
           PYO3_PYTHON: ${{ steps.python.outputs.python-path }}
         run: cargo test --locked
 
-      - name: Build and install wheel for the selected interpreter
-        shell: bash
-        run: |
-          # CI tests the local wheel. Release builds enforce manylinux in Docker.
-          args=()
-          if [[ "$RUNNER_OS" == Linux ]]; then args+=(--compatibility linux); fi
-          maturin build --locked --release "${args[@]}" -i "${{ steps.python.outputs.python-path }}" --out dist
-          pdm run uv pip install --no-deps dist/*.whl
-
       - name: Verify free-threaded interpreter and import
         if: endsWith(matrix.python-version, 't')
         run: pdm run python -c "import sys, tablers; assert not sys._is_gil_enabled()"
@@ -119,4 +112,4 @@ jobs:
 
       - name: Run post-build hook
         if: always()
-        run: pdm run python scripts/post-build.py
+        run: pdm run post_build
